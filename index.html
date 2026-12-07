@@ -62,7 +62,7 @@ body.locked{overflow:hidden}
   <div class="lbl" style="justify-content:center;margin:0">Race weekend · Portfolio</div>
   <h1>Siva Satya Sai <span style="color:var(--red)">Ragampudi</span></h1>
   <div class="ig" id="ig"></div>
-  <p id="imsg">Press the button to start the race</p>
+  <p id="imsg">Press the button to start the race · turn your sound up</p>
   <button id="go" type="button" autofocus>Lights out</button>
   <button id="skip" type="button">Skip intro</button>
   <div class="road"><svg id="icar" viewBox="0 0 240 70" aria-hidden="true"><use href="#carShape"/></svg></div>
@@ -75,12 +75,15 @@ nav .wrap{display:flex;align-items:center;gap:20px;padding:12px max(5vw,16px);fl
 nav .links{display:flex;gap:18px;margin-left:auto;flex-wrap:wrap}
 nav .links a{text-decoration:none;color:var(--mute);font-weight:600;font-size:15px;padding:8px 0}
 nav .links a:hover{color:var(--ink)}
+#snd{background:none;border:1px solid var(--line);color:var(--ink);border-radius:999px;min-height:40px;padding:0 14px;font:600 14px "Titillium Web",system-ui,sans-serif;cursor:pointer}
+#snd[aria-pressed=false]{color:var(--mute)}
 nav .links a::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;border:3px solid var(--t);margin-right:7px;vertical-align:-1px}
 @media(max-width:600px){nav .links{margin-left:0;gap:14px}}
 </style>
 <nav><div class="wrap">
   <span class="num">07</span><strong>Siva Ragampudi</strong>
   <div class="links"><a href="#driver" style="--t:var(--soft)">Driver</a><a href="#garage" style="--t:var(--med)">Garage</a><a href="#setup" style="--t:var(--hard)">Setup</a><a href="#podium" style="--t:var(--inter)">Podium</a><a href="#radio" style="--t:var(--wet)">Pit radio</a></div>
+  <button id="snd" type="button" aria-pressed="true">Sound: on</button>
 </div></nav>
 
 <style>
@@ -318,6 +321,49 @@ const skills=[
 document.getElementById('skills').innerHTML=skills.map(s=>`<div class="sk rv"><div class="top">${s[0]}</div><div class="chips">${s[1].split(', ').map((t,i)=>`<span style="transition-delay:${i*60}ms">${t}</span>`).join('')}</div></div>`).join('');
 
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let ac=null,muted=false;
+try{muted=localStorage.getItem('pf-muted')==='1'}catch(e){}
+function audio(){if(muted)return null;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();return ac}catch(e){return null}}
+function beep(f=1050,d=.16){const a=audio();if(!a)return;const t=a.currentTime,o=a.createOscillator(),g=a.createGain();
+  o.type='square';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.12,t+.01);g.gain.setValueAtTime(.12,t+d-.04);g.gain.linearRampToValueAtTime(0,t+d);
+  o.connect(g).connect(a.destination);o.start(t);o.stop(t+d+.02)}
+function engine(a,t){
+  const out=a.createGain(),lp=a.createBiquadFilter(),sh=a.createWaveShaper(),c=new Float32Array(1024);
+  for(let i=0;i<1024;i++){const x=i/512-1;c[i]=Math.tanh(3*x)}sh.curve=c;
+  lp.type='lowpass';lp.Q.value=6;lp.frequency.setValueAtTime(500,t);
+  const amp=a.createGain();amp.gain.value=1;const lfo=a.createOscillator(),lg=a.createGain();lfo.frequency.value=18;lg.gain.value=.35;lfo.connect(lg).connect(amp.gain);
+  const os=[['sawtooth',1,0],['square',.5,0],['sawtooth',2,7]].map(([ty,m,det])=>{const o=a.createOscillator();o.type=ty;o.detune.value=det;o.m=m;o.connect(sh);return o});
+  sh.connect(amp).connect(lp).connect(out).connect(a.destination);out.gain.setValueAtTime(0,t);
+  const rpm=(f,at,ramp)=>{os.forEach(o=>o.frequency[ramp?'linearRampToValueAtTime':'setValueAtTime'](f*o.m,at));lp.frequency[ramp?'linearRampToValueAtTime':'setValueAtTime'](300+f*7,at)};
+  const vol=(v,at,ramp)=>out.gain[ramp?'linearRampToValueAtTime':'setValueAtTime'](v,at);
+  const go=()=>{os.forEach(o=>o.start(t));lfo.start(t)};
+  const stop=at=>{os.forEach(o=>o.stop(at));lfo.stop(at)};
+  return {rpm,vol,go,stop,lfo};
+}
+function starter(a,t){const o=a.createOscillator(),g=a.createGain(),m=a.createOscillator(),mg=a.createGain();
+  o.type='triangle';o.frequency.setValueAtTime(220,t);o.frequency.linearRampToValueAtTime(520,t+.7);
+  m.frequency.value=32;mg.gain.value=60;m.connect(mg).connect(o.frequency);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.08,t+.05);g.gain.setValueAtTime(.08,t+.65);g.gain.linearRampToValueAtTime(0,t+.75);
+  o.connect(g).connect(a.destination);o.start(t);m.start(t);o.stop(t+.8);m.stop(t+.8)}
+let eng=null;
+function fireUp(){const a=audio();if(!a)return;const t=a.currentTime;
+  starter(a,t);eng=engine(a,t);eng.go();
+  eng.rpm(40,t+.7);eng.vol(0,t+.7);eng.vol(.2,t+.75,1);eng.rpm(170,t+.9,1);eng.rpm(62,t+1.5,1);eng.vol(.12,t+1.5,1);
+  eng.lfo.frequency.setValueAtTime(14,t+1.5)}
+function blip(){if(!eng||!ac)return;const t=ac.currentTime;eng.rpm(62,t);eng.vol(.12,t);eng.rpm(150,t+.15,1);eng.vol(.2,t+.15,1);eng.rpm(70,t+.55,1);eng.vol(.13,t+.55,1)}
+function launch(){const a=audio();if(!a)return;const t=a.currentTime;
+  if(!eng){eng=engine(a,t);eng.go();eng.rpm(70,t);eng.vol(.12,t)}
+  const e=eng;eng=null;e.lfo.frequency.setValueAtTime(40,t);
+  [[0,90],[.08,240],[.75,330],[.8,230],[1.45,340],[1.5,250],[2.2,360],[2.25,270],[3,350]].forEach(([dt,f],i)=>e.rpm(f,t+dt,i>0));
+  e.vol(.12,t);e.vol(.26,t+.08,1);e.vol(.26,t+2.3);e.vol(.0001,t+3.2,1);e.stop(t+3.3);
+  const n=a.createBufferSource(),b=a.createBuffer(1,a.sampleRate*1.2,a.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;n.buffer=b;const ng=a.createGain(),bp=a.createBiquadFilter();
+  bp.type='bandpass';bp.frequency.value=1800;ng.gain.setValueAtTime(.12,t);ng.gain.exponentialRampToValueAtTime(.001,t+1.1);
+  n.connect(bp).connect(ng).connect(a.destination);n.start(t)}
+const snd=document.getElementById('snd');
+function paintSnd(){snd.setAttribute('aria-pressed',String(!muted));snd.textContent=muted?'Sound: off':'Sound: on'}
+paintSnd();
+snd.addEventListener('click',()=>{muted=!muted;try{localStorage.setItem('pf-muted',muted?'1':'0')}catch(e){};if(muted&&ac)ac.suspend();paintSnd();if(!muted)beep(660,.12)});
 const L=document.getElementById('lights'),stat=document.getElementById('stat'),car=document.getElementById('car');
 L.innerHTML=Array.from({length:5},()=>'<div class="pod"><div class="bulb"></div><div class="bulb"></div></div>').join('');
 const pods=[...L.children];
@@ -325,16 +371,18 @@ let timers=[];
 function start(){
   timers.forEach(clearTimeout);timers=[];
   pods.forEach(p=>p.querySelectorAll('.bulb').forEach(b=>b.classList.remove('on')));
-  car.classList.remove('go');void car.offsetWidth;
-  stat.textContent='Lights';stat.classList.remove('go');
+  car.classList.remove('go');car.style.left='';void car.offsetWidth;
+  stat.textContent='Engine on';stat.classList.remove('go');
   if(reduce){stat.textContent='Lights out';stat.classList.add('go');car.style.left='calc(100% - 250px)';return}
-  pods.forEach((p,i)=>timers.push(setTimeout(()=>{p.querySelectorAll('.bulb').forEach(b=>b.classList.add('on'));stat.textContent=(i+1)+' of 5'},700+i*800)));
+  fireUp();
+  pods.forEach((p,i)=>timers.push(setTimeout(()=>{p.querySelectorAll('.bulb').forEach(b=>b.classList.add('on'));beep();blip();stat.textContent=(i+1)+' of 5'},1600+i*800)));
   timers.push(setTimeout(()=>{
     pods.forEach(p=>p.querySelectorAll('.bulb').forEach(b=>b.classList.remove('on')));
-    stat.textContent='Lights out!';stat.classList.add('go');car.classList.add('go');
-  },700+5*800+600+Math.random()*600));
+    stat.textContent='Lights out!';stat.classList.add('go');car.classList.add('go');launch();
+  },1600+5*800+300+Math.random()*700));
 }
 document.getElementById('replay').addEventListener('click',start);
+function heroDone(){stat.textContent='Lights out';stat.classList.add('go');car.style.left='calc(100% - 250px)'}
 
 const intro=document.getElementById('intro'),ig=document.getElementById('ig'),go=document.getElementById('go'),imsg=document.getElementById('imsg'),icar=document.getElementById('icar');
 ig.innerHTML=Array.from({length:5},()=>'<div class="pd"><div class="bb"></div><div class="bb"></div></div>').join('');
@@ -342,17 +390,17 @@ let entered=false;
 function enter(){
   if(entered)return;entered=true;
   intro.classList.add('gone');document.body.classList.remove('locked');
-  setTimeout(()=>{intro.remove();start()},reduce?0:900);
+  setTimeout(()=>{intro.remove();heroDone()},reduce?0:900);
 }
 go.addEventListener('click',()=>{
   if(reduce){enter();return}
-  go.disabled=true;go.textContent='Hold…';
-  [...ig.children].forEach((p,i)=>setTimeout(()=>{p.querySelectorAll('.bb').forEach(b=>b.classList.add('on'));imsg.textContent=(i+1)+' of 5'},i*650));
+  go.disabled=true;go.textContent='Engines on…';fireUp();imsg.textContent='Engine fired up';
+  [...ig.children].forEach((p,i)=>setTimeout(()=>{p.querySelectorAll('.bb').forEach(b=>b.classList.add('on'));beep();blip();go.textContent='Hold…';imsg.textContent=(i+1)+' of 5'},1600+i*800));
   setTimeout(()=>{
     ig.querySelectorAll('.bb').forEach(b=>b.classList.remove('on'));
-    imsg.textContent='Lights out and away we go!';go.textContent='Go!';icar.classList.add('go');
+    imsg.textContent='Lights out and away we go!';go.textContent='Go!';icar.classList.add('go');launch();
     setTimeout(enter,800);
-  },5*650+400+Math.random()*500);
+  },1600+5*800+300+Math.random()*700);
 });
 document.getElementById('skip').addEventListener('click',enter);
 
